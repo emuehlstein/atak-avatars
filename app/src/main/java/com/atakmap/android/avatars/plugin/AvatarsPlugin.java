@@ -29,6 +29,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Environment;
 import android.preference.PreferenceManager;
+import android.widget.SeekBar;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
@@ -61,6 +62,9 @@ public class AvatarsPlugin implements IPlugin {
 
     /** Remembered browse location, so setting a second avatar starts where the first came from. */
     private static final String PREF_LAST_DIR = "avatars.lastBrowseDir";
+
+    /** Remembered avatar size multiplier. */
+    private static final String PREF_SCALE = "avatars.userScale";
 
     IServiceController serviceController;
     Context pluginContext;
@@ -120,6 +124,7 @@ public class AvatarsPlugin implements IPlugin {
         }
         renderer = new AvatarRenderer(mapView);
         renderer.start();
+        restoreScale();
 
         // ATAK fires this on US when someone else's avatar package lands and is extracted.
         receiver = new BroadcastReceiver() {
@@ -234,7 +239,83 @@ public class AvatarsPlugin implements IPlugin {
                 }
             });
         }
+        bindSizeBar(root);
         populateList();
+    }
+
+    /**
+     * Size slider: 0..200 maps to {@link AvatarRenderer#SCALE_MIN}..{@link AvatarRenderer#SCALE_MAX},
+     * so the midpoint is 100% and the stored value survives a restart. Applied live while dragging -
+     * resizing only changes each icon's declared size, so it is cheap enough to follow a finger.
+     */
+    private void bindSizeBar(View root) {
+        final TextView label = root.findViewById(R.id.avatars_size_label);
+        SeekBar bar = root.findViewById(R.id.avatars_size_bar);
+        if (bar == null) {
+            return;
+        }
+        float current = renderer != null ? renderer.getUserScale() : 1f;
+        bar.setProgress(scaleToProgress(current));
+        showScale(label, current);
+
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                float scale = progressToScale(progress);
+                showScale(label, scale);
+                if (fromUser && renderer != null) {
+                    renderer.setUserScale(scale);
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar sb) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar sb) {
+                // Persist on release, not on every tick, to avoid hammering prefs mid-drag.
+                storeScale(progressToScale(sb.getProgress()));
+            }
+        });
+    }
+
+    private void showScale(TextView label, float scale) {
+        if (label != null) {
+            label.setText(pluginContext.getString(
+                    R.string.avatars_size, Math.round(scale * 100f)));
+        }
+    }
+
+    private static float progressToScale(int progress) {
+        return AvatarRenderer.SCALE_MIN + (progress / 100f);
+    }
+
+    private static int scaleToProgress(float scale) {
+        return Math.round((scale - AvatarRenderer.SCALE_MIN) * 100f);
+    }
+
+    private void storeScale(float scale) {
+        try {
+            PreferenceManager.getDefaultSharedPreferences(uiContext())
+                    .edit().putFloat(PREF_SCALE, scale).apply();
+        } catch (Exception e) {
+            Log.d(TAG, "could not store avatar scale", e);
+        }
+    }
+
+    /** Restore the saved size before the first sweep, so pucks never flash at the wrong scale. */
+    private void restoreScale() {
+        if (renderer == null) {
+            return;
+        }
+        try {
+            float scale = PreferenceManager.getDefaultSharedPreferences(uiContext())
+                    .getFloat(PREF_SCALE, 1f);
+            renderer.setUserScale(scale);
+        } catch (Exception e) {
+            Log.d(TAG, "could not read avatar scale", e);
+        }
     }
 
     /** Dialogs need the ATAK activity context, not the plugin context, or they come out unthemed. */

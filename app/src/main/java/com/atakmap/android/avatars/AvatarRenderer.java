@@ -87,6 +87,16 @@ public final class AvatarRenderer implements MapEventDispatcher.MapEventDispatch
     /** Current zoom-adjusted diameter in px. */
     private int displaySize = FULL_SIZE;
 
+    /**
+     * User size preference, multiplied on top of the zoom taper. Taste varies and screen density
+     * varies more, so the automatic sizing is a starting point rather than a verdict.
+     */
+    private float userScale = 1f;
+
+    /** Bounds for {@link #setUserScale}: half size is still legible, 2.5x already blankets a town. */
+    public static final float SCALE_MIN = 0.5f;
+    public static final float SCALE_MAX = 2.5f;
+
     /** uid -> the Icon instance we installed, so we can tell our writes from ATAK's. */
     private final Map<String, Icon> applied = new HashMap<>();
     /** uid -> stock icon, restored on shutdown so uninstall leaves no trace. */
@@ -384,9 +394,34 @@ public final class AvatarRenderer implements MapEventDispatcher.MapEventDispatch
         }
 
         double factor = 1d - t * (1d - MIN_FACTOR);
-        int px = (int) Math.round(baseSize * factor);
+        int px = (int) Math.round(baseSize * factor * userScale);
         px = Math.round(px / (float) SIZE_STEP) * SIZE_STEP;
         return Math.max(SIZE_STEP * 2, px);
+    }
+
+    /**
+     * Set the user's size multiplier and apply it immediately. Costs nothing but a declared-size
+     * change on each icon - the cached PNG is untouched, so dragging a slider does not re-render
+     * or hit the disk.
+     */
+    public synchronized void setUserScale(float scale) {
+        if (Float.isNaN(scale) || Float.isInfinite(scale)) {
+            return;
+        }
+        float clamped = Math.max(SCALE_MIN, Math.min(SCALE_MAX, scale));
+        if (Math.abs(clamped - userScale) < 0.001f) {
+            return;
+        }
+        userScale = clamped;
+        int want = sizeForMap();
+        if (want != displaySize) {
+            displaySize = want;
+            resizeAll(want);
+        }
+    }
+
+    public synchronized float getUserScale() {
+        return userScale;
     }
 
     /** Resize in place via buildUpon(): same cached PNG, new declared size, no re-render. */
