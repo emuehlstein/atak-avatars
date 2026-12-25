@@ -8,7 +8,7 @@
 
 buildscript {
 
-    ext.PLUGIN_VERSION = "0.1.0"
+    ext.PLUGIN_VERSION = "0.1.2"
     // Which ATAK this plugin declares compatibility with. The registry does an exact
     // match on the major.minor.patch triple and refuses to load on a mismatch, so this
     // has to track the ATAK actually installed on the target device.

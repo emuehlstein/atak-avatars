@@ -7,4 +7,11 @@
 
     <string name="avatars_status">Drop &lt;uid&gt;.png or &lt;callsign&gt;.png into:\n%1$s\n\nContacts without an image get an initials puck.</string>
     <string name="avatars_refresh">Reload avatars</string>
+
+    <string name="avatars_contacts">Team contacts</string>
+    <string name="avatars_orphans">Unmatched image files</string>
+    <string name="avatars_none">No team contacts on the map.</string>
+    <string name="avatars_initials">initials — no image file</string>
+    <string name="avatars_inactive">not applied</string>
+    <string name="avatars_orphan_hint">These files match no contact uid or callsign. Rename them to the contact’s callsign (case-sensitive) or its uid.</string>
 </resources>

@@ -30,7 +30,13 @@ public final class AvatarBitmaps {
 
     private static final String TAG = "AvatarBitmaps";
 
-    /** Puck diameter in px. 96 reads cleanly on hdpi/xhdpi without dominating the map. */
+    /**
+     * SOURCE resolution of the rendered puck in px - not its size on screen.
+     *
+     * AvatarRenderer declares a smaller, zoom-dependent display size on the Icon and lets ATAK
+     * scale this one cached PNG down, so rendering stays high-res and zooming never re-renders.
+     * Keep this comfortably above the largest display size.
+     */
     public static final int SIZE = 96;
 
     private AvatarBitmaps() {

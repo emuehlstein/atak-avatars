@@ -4,6 +4,11 @@ import com.atakmap.coremap.filesystem.FileSystemUtils;
 import com.atakmap.coremap.log.Log;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * Locates the source image for a contact.
@@ -42,6 +47,47 @@ public final class AvatarStore {
             Log.w(TAG, "could not create " + d);
         }
         return d;
+    }
+
+    /** True for a filename this store would accept as an avatar source. */
+    public static boolean isImage(File f) {
+        if (f == null || !f.isFile() || f.length() <= 0) {
+            return false;
+        }
+        String n = f.getName().toLowerCase(Locale.US);
+        for (String ext : EXTS) {
+            if (n.endsWith(ext)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Every usable source image sitting in the avatars directory, sorted by name.
+     *
+     * The rendered-puck cache lives in a subdirectory, so a plain file listing already excludes
+     * it. Used by the UI to surface images that match no contact - a dropped file whose name does
+     * not equal any uid or callsign is silently ignored by {@link #find}, and that is otherwise
+     * very hard to notice.
+     */
+    public static List<File> listImages() {
+        List<File> out = new ArrayList<>();
+        File d = dir();
+        if (d == null || !d.isDirectory()) {
+            return out;
+        }
+        File[] files = d.listFiles();
+        if (files == null) {
+            return out;
+        }
+        for (File f : files) {
+            if (isImage(f)) {
+                out.add(f);
+            }
+        }
+        Collections.sort(out, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        return out;
     }
 
     /**

@@ -8,10 +8,15 @@ import com.atakmap.android.maps.MapView;
 import com.atakmap.android.maps.Marker;
 import com.atakmap.coremap.log.Log;
 import com.atakmap.coremap.maps.assets.Icon;
+import com.atakmap.map.AtakMapView;
 
+import java.io.File;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -26,7 +31,7 @@ import java.util.Set;
  * re-enters this listener, and without the guard it is an infinite loop.
  */
 public final class AvatarRenderer implements MapEventDispatcher.MapEventDispatchListener,
-        Marker.OnIconChangedListener {
+        Marker.OnIconChangedListener, AtakMapView.OnMapMovedListener {
 
     private static final String TAG = "AvatarRenderer";
 
@@ -36,7 +41,44 @@ public final class AvatarRenderer implements MapEventDispatcher.MapEventDispatch
     /** Self keeps the stock heading arrow: own-course is worth more than own-face. */
     private static final boolean SKIP_SELF = true;
 
+    /**
+     * Puck diameter at close zoom, in px.
+     *
+     * An Icon's declared size is in SCREEN px and ATAK holds it constant across zoom, so a fixed
+     * size means the puck covers more and more ground as you zoom out - at city scale one contact
+     * can blanket a metro area. Worse, 96px simply out-sized every neighbouring marker, and a
+     * marker that is bigger than its peers reads as "more important", which is a lie.
+     *
+     * Stock icons normally declare {@link Icon#SIZE_DEFAULT} (-1 = "use the bitmap's natural
+     * size"), so this constant is the fallback; {@link #adoptBaseSize} overrides it with the real
+     * stock number whenever one is actually readable.
+     */
+    private static final int FULL_SIZE = 48;
+
+    /** Floor, as a fraction of {@link #FULL_SIZE} - below this a face stops being recognisable. */
+    private static final float MIN_FACTOR = 0.40f;
+
+    /** Map resolution (m/px) at or below which pucks stay full size - roughly street level. */
+    private static final double RES_FULL = 4.0;
+
+    /** Map resolution (m/px) at or above which pucks sit on the floor - continental. */
+    private static final double RES_MIN = 1200.0;
+
+    /**
+     * Quantize the computed size to this many px. onMapMoved() fires on every pan and every
+     * animation frame of a zoom; without a step, each one would re-issue setIcon() on every
+     * contact. With it, panning is free and a zoom costs a handful of writes.
+     */
+    private static final int SIZE_STEP = 4;
+
     private final MapView mapView;
+
+    /** Full-zoom diameter actually in use - {@link #FULL_SIZE} until a stock icon tells us better. */
+    private int baseSize = FULL_SIZE;
+    private boolean baseSizeLocked;
+
+    /** Current zoom-adjusted diameter in px. */
+    private int displaySize = FULL_SIZE;
 
     /** uid -> the Icon instance we installed, so we can tell our writes from ATAK's. */
     private final Map<String, Icon> applied = new HashMap<>();
@@ -62,6 +104,9 @@ public final class AvatarRenderer implements MapEventDispatcher.MapEventDispatch
         d.addMapEventListener(MapEvent.ITEM_REFRESH, this);
         d.addMapEventListener(MapEvent.ITEM_REMOVED, this);
 
+        mapView.addOnMapMovedListener(this);
+        displaySize = sizeForMap();
+
         sweep();
         Log.d(TAG, "started, " + applied.size() + " contact(s) re-skinned");
     }
@@ -76,6 +121,8 @@ public final class AvatarRenderer implements MapEventDispatcher.MapEventDispatch
         d.removeMapEventListener(MapEvent.ITEM_ADDED, this);
         d.removeMapEventListener(MapEvent.ITEM_REFRESH, this);
         d.removeMapEventListener(MapEvent.ITEM_REMOVED, this);
+
+        mapView.removeOnMapMovedListener(this);
 
         // Put every stock icon back - a disabled plugin should look like no plugin.
         MapGroup root = mapView.getRootGroup();
@@ -95,6 +142,66 @@ public final class AvatarRenderer implements MapEventDispatcher.MapEventDispatch
         applied.clear();
         original.clear();
         Log.d(TAG, "stopped, stock icons restored");
+    }
+
+    /** One tracked contact, for display in the plugin pane. */
+    public static final class Entry {
+        public final String uid;
+        public final String callsign;
+        public final int ringColor;
+        /** Source image, or null when this contact is showing an initials puck. */
+        public final File source;
+        /** {@code file://} URI of the rendered puck, suitable for a thumbnail. */
+        public final String puckUri;
+        /** True once we have actually installed our icon on the live marker. */
+        public final boolean active;
+
+        Entry(String uid, String callsign, int ringColor, File source, String puckUri,
+                boolean active) {
+            this.uid = uid;
+            this.callsign = callsign;
+            this.ringColor = ringColor;
+            this.source = source;
+            this.puckUri = puckUri;
+            this.active = active;
+        }
+    }
+
+    /**
+     * Current team contacts and what each one resolved to.
+     *
+     * Read fresh off the map rather than from {@link #applied}, so the pane shows what is really
+     * out there right now - including contacts that appeared after the last sweep.
+     */
+    public synchronized List<Entry> snapshot() {
+        List<Entry> out = new ArrayList<>();
+        MapGroup root = mapView != null ? mapView.getRootGroup() : null;
+        if (root == null) {
+            return out;
+        }
+        Collection<MapItem> items = root.getItemsRecursive();
+        if (items == null) {
+            return out;
+        }
+        for (MapItem item : items) {
+            if (!isTeamMarker(item)) {
+                continue;
+            }
+            Marker m = (Marker) item;
+            String uid = m.getUID();
+            String callsign = m.getMetaString("callsign", m.getTitle());
+            int ring = TeamColors.forMarker(m);
+            out.add(new Entry(uid, callsign, ring,
+                    AvatarStore.find(uid, callsign),
+                    AvatarBitmaps.build(uid, callsign, ring),
+                    applied.containsKey(uid)));
+        }
+        Collections.sort(out, (a, b) -> {
+            String x = a.callsign != null ? a.callsign : "";
+            String y = b.callsign != null ? b.callsign : "";
+            return x.compareToIgnoreCase(y);
+        });
+        return out;
     }
 
     /** Re-render everything, e.g. after new avatar files are dropped in. */
@@ -190,21 +297,27 @@ public final class AvatarRenderer implements MapEventDispatcher.MapEventDispatch
             return;
         }
 
+        // Capture the stock icon first: it is both our restore-on-shutdown copy and the only
+        // reliable source for how big ATAK draws everyone else.
+        if (!original.containsKey(uid)) {
+            Icon stock = marker.getIcon();
+            if (stock != null) {
+                original.put(uid, stock);
+                adoptBaseSize(stock);
+            }
+        }
+
         Icon icon = new Icon.Builder()
                 .setImageUri(Icon.STATE_DEFAULT, uri)
                 // No tint: the ring already carries team color, and ATAK would otherwise
                 // multiply the team color over the whole photo.
                 .setColor(Icon.STATE_DEFAULT, 0xFFFFFFFF)
-                .setSize(AvatarBitmaps.SIZE, AvatarBitmaps.SIZE)
+                // Display size is decoupled from the bitmap: AvatarBitmaps renders at a fixed
+                // high resolution and we scale that one cached PNG down, so zooming never
+                // touches the disk.
+                .setSize(displaySize, displaySize)
                 .setAnchor(Icon.ANCHOR_CENTER, Icon.ANCHOR_CENTER)
                 .build();
-
-        if (!original.containsKey(uid)) {
-            Icon stock = marker.getIcon();
-            if (stock != null) {
-                original.put(uid, stock);
-            }
-        }
 
         applying.add(uid);
         try {
@@ -216,6 +329,100 @@ public final class AvatarRenderer implements MapEventDispatcher.MapEventDispatch
             Log.e(TAG, "failed to apply avatar to " + uid, t);
         } finally {
             applying.remove(uid);
+        }
+    }
+
+    /**
+     * Zoom changed - rescale every puck we own.
+     *
+     * Fires on pan too, and on each frame of an animated zoom, so the early-out on an unchanged
+     * bucket is what keeps this cheap rather than an optimisation detail.
+     */
+    @Override
+    public void onMapMoved(AtakMapView view, boolean animate) {
+        int want = sizeForMap();
+        synchronized (this) {
+            if (want == displaySize) {
+                return;
+            }
+            displaySize = want;
+        }
+        resizeAll(want);
+    }
+
+    /**
+     * Puck diameter for the current zoom: full size at street level, tapering logarithmically to
+     * {@link #MIN_FACTOR} at continental scale. Log rather than linear because map resolution
+     * spans four orders of magnitude - linear would collapse to the floor almost immediately.
+     */
+    private int sizeForMap() {
+        double res;
+        try {
+            res = mapView.getMapResolution();
+        } catch (Throwable t) {
+            return baseSize;
+        }
+        if (Double.isNaN(res) || Double.isInfinite(res) || res <= 0d) {
+            return baseSize;
+        }
+
+        double t;
+        if (res <= RES_FULL) {
+            t = 0d;
+        } else if (res >= RES_MIN) {
+            t = 1d;
+        } else {
+            t = (Math.log10(res) - Math.log10(RES_FULL))
+                    / (Math.log10(RES_MIN) - Math.log10(RES_FULL));
+        }
+
+        double factor = 1d - t * (1d - MIN_FACTOR);
+        int px = (int) Math.round(baseSize * factor);
+        px = Math.round(px / (float) SIZE_STEP) * SIZE_STEP;
+        return Math.max(SIZE_STEP * 2, px);
+    }
+
+    /** Resize in place via buildUpon(): same cached PNG, new declared size, no re-render. */
+    private synchronized void resizeAll(int size) {
+        MapGroup root = mapView != null ? mapView.getRootGroup() : null;
+        if (root == null) {
+            return;
+        }
+        for (Map.Entry<String, Icon> e : new ArrayList<>(applied.entrySet())) {
+            String uid = e.getKey();
+            MapItem item = root.deepFindUID(uid);
+            if (!(item instanceof Marker)) {
+                continue;
+            }
+            Marker m = (Marker) item;
+            applying.add(uid);
+            try {
+                Icon resized = e.getValue().buildUpon().setSize(size, size).build();
+                m.setIcon(resized);
+                applied.put(uid, resized);
+            } catch (Throwable t) {
+                Log.e(TAG, "failed to resize avatar for " + uid, t);
+            } finally {
+                applying.remove(uid);
+            }
+        }
+    }
+
+    /**
+     * Match the stock glyph's declared size when ATAK gives us a real number, so avatars sit at
+     * exactly the same visual weight as every other marker. Most stock icons report
+     * {@link Icon#SIZE_DEFAULT} (-1), hence the sanity range and the fallback.
+     */
+    private void adoptBaseSize(Icon stock) {
+        if (baseSizeLocked) {
+            return;
+        }
+        int w = Math.max(stock.getWidth(), stock.getHeight());
+        if (w >= 16 && w <= 256) {
+            baseSize = w;
+            baseSizeLocked = true;
+            displaySize = sizeForMap();
+            Log.d(TAG, "matched stock marker size: " + w + "px");
         }
     }
 
