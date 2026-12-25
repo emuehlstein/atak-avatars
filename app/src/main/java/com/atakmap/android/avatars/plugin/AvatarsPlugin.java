@@ -28,6 +28,7 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Environment;
+import android.preference.PreferenceManager;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
@@ -57,6 +58,9 @@ import gov.tak.platform.marshal.MarshalManager;
 public class AvatarsPlugin implements IPlugin {
 
     private static final String TAG = "AvatarsPlugin";
+
+    /** Remembered browse location, so setting a second avatar starts where the first came from. */
+    private static final String PREF_LAST_DIR = "avatars.lastBrowseDir";
 
     IServiceController serviceController;
     Context pluginContext;
@@ -267,7 +271,9 @@ public class AvatarsPlugin implements IPlugin {
             }
         }
         if (found.isEmpty()) {
+            // Nothing in the usual spots is not a dead end - go straight to the browser.
             toast(pluginContext.getString(R.string.avatars_no_images));
+            browse(startDir());
             return;
         }
 
@@ -282,20 +288,152 @@ public class AvatarsPlugin implements IPlugin {
             found.remove(found.size() - 1);
         }
 
-        final String[] names = new String[found.size()];
+        // Entry 0 is the escape hatch: the curated list covers the common case, the browser
+        // covers everywhere else the user may have stashed a picture.
+        final String[] names = new String[found.size() + 1];
+        names[0] = pluginContext.getString(R.string.avatars_browse);
         for (int i = 0; i < found.size(); i++) {
-            names[i] = found.get(i).getName();
+            names[i + 1] = found.get(i).getName();
         }
         new AlertDialog.Builder(uiContext())
                 .setTitle(R.string.avatars_pick_title)
                 .setItems(names, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
-                        showCrop(found.get(which));
+                        if (which == 0) {
+                            browse(startDir());
+                        } else {
+                            showCrop(found.get(which - 1));
+                        }
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+    /**
+     * Walk the filesystem for an image. Directories first, then images newest-first, with a
+     * ".." entry so you can climb out. The last directory you picked from is remembered, because
+     * the second avatar you set almost always lives beside the first.
+     */
+    private void browse(File dir) {
+        if (dir == null || !dir.isDirectory()) {
+            dir = Environment.getExternalStorageDirectory();
+        }
+        final File here = dir;
+        File[] kids = here.listFiles();
+
+        List<File> subdirs = new ArrayList<>();
+        List<File> images = new ArrayList<>();
+        if (kids != null) {
+            for (File k : kids) {
+                if (k.isHidden()) {
+                    continue;
+                }
+                if (k.isDirectory()) {
+                    subdirs.add(k);
+                } else if (AvatarStore.isImage(k)) {
+                    images.add(k);
+                }
+            }
+        }
+        Collections.sort(subdirs, new java.util.Comparator<File>() {
+            @Override
+            public int compare(File a, File b) {
+                return a.getName().compareToIgnoreCase(b.getName());
+            }
+        });
+        Collections.sort(images, new java.util.Comparator<File>() {
+            @Override
+            public int compare(File a, File b) {
+                return Long.compare(b.lastModified(), a.lastModified());
+            }
+        });
+
+        final File parent = here.getParentFile();
+        final boolean canGoUp = parent != null && parent.isDirectory() && parent.canRead();
+
+        final List<File> targets = new ArrayList<>();
+        final List<String> labels = new ArrayList<>();
+        if (canGoUp) {
+            targets.add(parent);
+            labels.add(".. (" + shortPath(parent) + ")");
+        }
+        for (File d : subdirs) {
+            targets.add(d);
+            labels.add(d.getName() + "/");
+        }
+        for (File f : images) {
+            targets.add(f);
+            labels.add(f.getName());
+        }
+
+        if (labels.isEmpty()) {
+            // Scoped storage hands back null for places like Android/data rather than erroring.
+            toast(pluginContext.getString(R.string.avatars_dir_empty, shortPath(here)));
+            return;
+        }
+
+        final int firstImage = (canGoUp ? 1 : 0) + subdirs.size();
+        new AlertDialog.Builder(uiContext())
+                .setTitle(shortPath(here))
+                .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        File picked = targets.get(which);
+                        if (which < firstImage) {
+                            browse(picked);
+                        } else {
+                            rememberDir(here);
+                            showCrop(picked);
+                        }
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    /** Where the browser opens: wherever you were last, falling back to external storage. */
+    private File startDir() {
+        try {
+            String p = PreferenceManager.getDefaultSharedPreferences(uiContext())
+                    .getString(PREF_LAST_DIR, null);
+            if (p != null) {
+                File f = new File(p);
+                if (f.isDirectory() && f.canRead()) {
+                    return f;
+                }
+            }
+        } catch (Exception e) {
+            Log.d(TAG, "could not read stored browse dir", e);
+        }
+        return Environment.getExternalStorageDirectory();
+    }
+
+    private void rememberDir(File dir) {
+        try {
+            PreferenceManager.getDefaultSharedPreferences(uiContext())
+                    .edit().putString(PREF_LAST_DIR, dir.getAbsolutePath()).apply();
+        } catch (Exception e) {
+            Log.d(TAG, "could not store browse dir", e);
+        }
+    }
+
+    /** Full paths are unreadable in a dialog title; trim the /storage/emulated/0 boilerplate. */
+    private static String shortPath(File f) {
+        String p = f.getAbsolutePath();
+        try {
+            String ext = Environment.getExternalStorageDirectory().getAbsolutePath();
+            if (p.equals(ext)) {
+                return "Internal storage";
+            }
+            if (p.startsWith(ext + "/")) {
+                return p.substring(ext.length() + 1);
+            }
+        } catch (Exception e) {
+            Log.d(TAG, "could not shorten path", e);
+        }
+        return p;
     }
 
     /** Frame the chosen image in a circular crop, then save it as our own avatar. */
