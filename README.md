@@ -3,9 +3,9 @@
 Render ATAK team-member contacts as circular avatar "pucks" with a team-color ring —
 the Google / Apple Maps look — instead of the stock blue-force glyph.
 
-> **Status: INCOMPLETE / work in progress.** Builds, installs, and is discovered by
-> ATAK's plugin registry on a real device, but it has **never been observed loading or
-> rendering**. See [Current blocker](#current-blocker). Do not treat this as working code.
+> **Status: working, early.** Verified on a real device 2026-12-24: the plugin loads,
+> and team contacts render as circular pucks with a team-color ring. Image avatars and
+> the `onIconChanged` re-apply guard are still being validated. See [Status](#status).
 
 ## Why this needs a plugin
 
@@ -17,8 +17,9 @@ ATAK has no native support for per-contact imagery:
 - CoT has no image field for this; there is nowhere to put an avatar in the message.
 
 The only durable path is a plugin that overrides `marker.setIcon()` and **re-applies on
-`onIconChanged`**, winning the race against ATAK's contact handler. That re-apply guard is
-the central design risk and is **still unverified at runtime**.
+`onIconChanged`**, winning the race against ATAK's contact handler. That re-apply guard
+remains the central design risk; it has not yet been exercised against sustained CoT
+updates from a moving contact.
 
 ## How it works
 
@@ -32,30 +33,60 @@ the central design risk and is **still unverified at runtime**.
 Only `a-f-G-U-C` markers carrying a `<__group>` are touched. The self marker is skipped
 (`SKIP_SELF = true`) — own-course beats own-face.
 
-## Current blocker
+## 🔴 Install order matters — ATAK must be RUNNING
 
-ATAK **discovers the plugin and rejects nothing**, but never starts it:
+This cost an entire debugging session, so it is the first thing worth knowing.
+
+**Install the plugin while ATAK is running.** ATAK only offers its *"Load plugin"* prompt
+when it receives Android's `PACKAGE_ADDED` broadcast **in a live process**. Install with
+ATAK stopped and it files the package as *found but not enabled*, never prompts again, and
+**the plugin does not appear in the plugin-management list at all** — so there is no way to
+enable it from the UI, and on an unrooted device the preference cannot be written over adb
+either. The plugin looks broken while being perfectly correct.
+
+```sh
+# WRONG — plugin registers but is unreachable forever
+adb shell am force-stop com.atakmap.app.civ
+adb install -r plugin.apk
+
+# RIGHT — ATAK is already running and prompts you
+adb install -r -g -d plugin.apk
+# then tap OK on "Load plugin: Avatars" on the device
+```
+
+The symptom of the wrong order is this log line, which is **not** a rejection:
 
 ```
 D AtakPluginRegistry: !should load, skipping Lifecycle plugins extensions:
-  com.atakmap.android.avatars.plugin:
-  [Extension type=gov.tak.api.plugin.IPlugin,
-   impl=com.atakmap.android.avatars.plugin.AvatarsPlugin]
+  com.atakmap.android.avatars.plugin: [...]
 ```
 
-What this line proves:
+It means only that the `shouldLoad-<package>` preference is unset. `plugin.xml` parsed
+fine and the entry class resolved; there is no `signature mismatch` and no
+`api version mismatch`. Other working plugins on the same device log it too.
 
-- `plugin.xml` parsed; entry class `AvatarsPlugin` resolved
-- plugin count went 7 → **8**, so it is in the registry
-- **no `signature mismatch`**, **no `api version mismatch`**
+Installed correctly, you get these instead:
 
-`!should load` means the `shouldLoad-com.atakmap.android.avatars.plugin` preference is not
-set — ATAK's default for a newly sideloaded plugin. Two other installed plugins on the same
-device (`mapdepot`, `atlasmdm.atak`) log the identical line.
+```
+D AtakPluginRegistry: Plugin has not been scanned, scanning now: ...avatars.plugin
+D AtakPluginRegistry: Loaded com.atakmap.android.avatars.plugin.AvatarsPlugin
+D AtakPluginRegistry: Loading new Kernel plugin: ...AvatarsPlugin@db255f8
+D AtakPluginRegistry: Loaded plugin: ...avatars.plugin, with extension count: 2
+```
 
-**Open problem:** the plugin does not appear in ATAK's plugin-management list, so it cannot
-be enabled from the UI, and the device is not rooted so the preference cannot be written
-over adb. Unresolved as of 2026-12-24.
+## Status
+
+Verified on-device 2026-12-24 (ATAK CIV 5.9.0.4, Galaxy Tab A9+):
+
+- ✅ Plugin loads and instantiates
+- ✅ Team contacts render as **circular pucks**, correctly centered on position
+- ✅ **Team-color ring** drawn around the puck
+- ✅ **Initials fallback** when no image file is present
+- ✅ Plugin pane with a *Reload avatars* control
+- ⏳ Image avatars from `/sdcard/atak/avatars/` — being validated
+- ⏳ `onIconChanged` re-apply guard under sustained CoT updates — untested
+- ⏳ Center-crop of non-square sources — untested
+- ⏳ `TeamColors` table checked against all 15 live team names — untested
 
 ## Build
 
@@ -74,8 +105,18 @@ takdev into DevKit mode and the build then demands them.
 
 ## Avatars
 
-`/sdcard/atak/avatars/<CALLSIGN>.png`, matched case-sensitively to the contact callsign.
+`/sdcard/atak/avatars/<CALLSIGN>.png` or `<UID>.png`, matched case-sensitively.
 Non-square images are center-cropped. Any size works; they are scaled at load.
+
+Use the **Reload avatars** button in the plugin pane after adding files — the store does
+not watch the directory.
+
+Match the contact's **callsign**, which is not necessarily the device's own callsign: on
+the test tablet the self marker is `eric-tablet10muehl` while the contact other devices
+see is `MUEHL-eric-tablet`.
+
+Contacts with no matching file fall back to initials derived from the callsign, so the
+puck shape and ring still apply.
 
 ## Verified environment
 
