@@ -46,6 +46,13 @@
             android:layout_marginTop="4dp"
             android:text="@string/avatars_broadcast" />
 
+        <CheckBox
+            android:id="@+id/avatars_auto_apply"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/avatars_auto_apply" />
+
         <TextView
             android:id="@+id/avatars_size_label"
             android:layout_width="wrap_content"

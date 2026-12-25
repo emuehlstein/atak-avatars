@@ -29,6 +29,8 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Environment;
 import android.preference.PreferenceManager;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.SeekBar;
 import android.widget.FrameLayout;
 import android.widget.Toast;
@@ -65,6 +67,9 @@ public class AvatarsPlugin implements IPlugin {
 
     /** Remembered avatar size multiplier. */
     private static final String PREF_SCALE = "avatars.userScale";
+
+    /** Whether avatars from peers apply without asking. Off by default. */
+    private static final String PREF_AUTO_APPLY = "avatars.autoApply";
 
     IServiceController serviceController;
     Context pluginContext;
@@ -130,15 +135,15 @@ public class AvatarsPlugin implements IPlugin {
         receiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
-                String uid = AvatarShare.onReceived(intent);
-                if (uid == null) {
+                AvatarShare.Incoming in = AvatarShare.onReceived(intent, autoApplyEnabled());
+                if (in == null) {
                     return;
                 }
-                if (renderer != null) {
-                    renderer.refreshAll();
+                if (in.applied) {
+                    avatarChanged(in.uid);
+                } else {
+                    promptApply(in);
                 }
-                populateList();
-                toast(pluginContext.getString(R.string.avatars_received, uid));
             }
         };
         AtakBroadcast.getInstance().registerReceiver(receiver,
@@ -240,6 +245,7 @@ public class AvatarsPlugin implements IPlugin {
             });
         }
         bindSizeBar(root);
+        bindAutoApply(root);
         populateList();
     }
 
@@ -278,6 +284,69 @@ public class AvatarsPlugin implements IPlugin {
                 storeScale(progressToScale(sb.getProgress()));
             }
         });
+    }
+
+    /** Off by default: a peer should not be able to repaint your map without you agreeing. */
+    private boolean autoApplyEnabled() {
+        try {
+            return PreferenceManager.getDefaultSharedPreferences(uiContext())
+                    .getBoolean(PREF_AUTO_APPLY, false);
+        } catch (Exception e) {
+            Log.d(TAG, "could not read auto-apply pref", e);
+            return false;
+        }
+    }
+
+    private void bindAutoApply(View root) {
+        CheckBox box = root.findViewById(R.id.avatars_auto_apply);
+        if (box == null) {
+            return;
+        }
+        box.setChecked(autoApplyEnabled());
+        box.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton b, boolean checked) {
+                try {
+                    PreferenceManager.getDefaultSharedPreferences(uiContext())
+                            .edit().putBoolean(PREF_AUTO_APPLY, checked).apply();
+                } catch (Exception e) {
+                    Log.d(TAG, "could not store auto-apply pref", e);
+                }
+            }
+        });
+    }
+
+    /** Ask before a staged avatar is allowed onto the map. */
+    private void promptApply(final AvatarShare.Incoming in) {
+        new AlertDialog.Builder(uiContext())
+                .setTitle(R.string.avatars_received_title)
+                .setMessage(pluginContext.getString(R.string.avatars_received_prompt, in.uid))
+                .setPositiveButton(R.string.avatars_apply, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        if (AvatarShare.apply(in)) {
+                            avatarChanged(in.uid);
+                        }
+                    }
+                })
+                .setNegativeButton(R.string.avatars_discard, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        AvatarShare.discard(in);
+                        toast(pluginContext.getString(R.string.avatars_discarded, in.uid));
+                    }
+                })
+                .setCancelable(false)
+                .show();
+    }
+
+    /** Re-skin, refresh the pane and say so - shared by the auto and confirmed paths. */
+    private void avatarChanged(String uid) {
+        if (renderer != null) {
+            renderer.refreshAll();
+        }
+        populateList();
+        toast(pluginContext.getString(R.string.avatars_received, uid));
     }
 
     private void showScale(TextView label, float scale) {

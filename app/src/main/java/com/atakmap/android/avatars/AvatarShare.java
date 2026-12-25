@@ -108,7 +108,61 @@ public final class AvatarShare {
      *
      * @return the UID whose avatar changed, or null if nothing usable arrived.
      */
-    public static String onReceived(Intent intent) {
+    /** An avatar that arrived from a peer, either already applied or staged awaiting consent. */
+    public static class Incoming {
+        public final String uid;
+        public final File file;
+        public final boolean applied;
+
+        Incoming(String uid, File file, boolean applied) {
+            this.uid = uid;
+            this.file = file;
+            this.applied = applied;
+        }
+    }
+
+    /**
+     * Staging area for avatars the user has not accepted yet. A sibling of the existing cache dir
+     * rather than the avatars dir itself, so an unaccepted image is never picked up by a sweep.
+     */
+    public static File pendingDir() {
+        File d = new File(AvatarStore.dir(), "pending");
+        if (!d.exists() && !d.mkdirs()) {
+            Log.w(TAG, "could not create pending dir " + d);
+        }
+        return d;
+    }
+
+    /** Accept a staged avatar: move it into the avatars dir under the sender's uid. */
+    public static boolean apply(Incoming in) {
+        if (in == null || in.applied || in.file == null) {
+            return false;
+        }
+        try {
+            File dst = new File(AvatarStore.dir(), in.file.getName());
+            copy(in.file, dst);
+            if (!in.file.delete()) {
+                Log.w(TAG, "could not remove staged avatar " + in.file);
+            }
+            Log.d(TAG, "applied avatar for " + in.uid + " -> " + dst);
+            return true;
+        } catch (Throwable t) {
+            Log.e(TAG, "failed to apply staged avatar", t);
+            return false;
+        }
+    }
+
+    /** Reject a staged avatar and delete it. */
+    public static void discard(Incoming in) {
+        if (in == null || in.applied || in.file == null) {
+            return;
+        }
+        if (!in.file.delete()) {
+            Log.w(TAG, "could not discard staged avatar " + in.file);
+        }
+    }
+
+    public static Incoming onReceived(Intent intent, boolean autoApply) {
         if (intent == null) {
             return null;
         }
@@ -121,7 +175,7 @@ public final class AvatarShare {
             }
             MissionPackageManifest mf = (MissionPackageManifest) extra;
 
-            String changed = null;
+            Incoming changed = null;
             for (MissionPackageContent c : mf.getContents().getContents(false)) {
                 NameValuePair p = c.getParameter(MissionPackageContent.PARAMETER_LOCALPATH);
                 if (p == null || FileSystemUtils.isEmpty(p.getValue())) {
@@ -141,10 +195,14 @@ public final class AvatarShare {
                     continue;
                 }
 
-                File dst = new File(AvatarStore.dir(), uid + extension(src.getName()));
+                // Auto-apply off means the file lands in staging and nothing changes on the map
+                // until the user says so - consent before a peer can repaint your display.
+                File parent = autoApply ? AvatarStore.dir() : pendingDir();
+                File dst = new File(parent, uid + extension(src.getName()));
                 copy(src, dst);
-                Log.d(TAG, "received avatar for " + uid + " -> " + dst);
-                changed = uid;
+                Log.d(TAG, "received avatar for " + uid + " -> " + dst
+                        + (autoApply ? " (applied)" : " (pending)"));
+                changed = new Incoming(uid, dst, autoApply);
             }
             return changed;
         } catch (Throwable t) {

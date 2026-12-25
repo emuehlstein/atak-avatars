@@ -21,6 +21,12 @@
     <string name="avatars_no_images">No images found in DCIM, Pictures, Download or the avatars folder.</string>
     <string name="avatars_browse">Browse files…</string>
     <string name="avatars_size">Avatar size: %1$d%%</string>
+    <string name="avatars_auto_apply">Apply avatars from team without asking</string>
+    <string name="avatars_received_title">Avatar received</string>
+    <string name="avatars_received_prompt">%1$s sent you an avatar. Apply it?</string>
+    <string name="avatars_apply">Apply</string>
+    <string name="avatars_discard">Discard</string>
+    <string name="avatars_discarded">Avatar from %1$s discarded</string>
     <string name="avatars_dir_empty">Nothing readable in %1$s</string>
     <string name="avatars_saved">Avatar saved.</string>
     <string name="avatars_sent">Avatar sent to %1$d contact(s).</string>
