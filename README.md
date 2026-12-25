@@ -3,9 +3,10 @@
 Render ATAK team-member contacts as circular avatar "pucks" with a team-color ring —
 the Google / Apple Maps look — instead of the stock blue-force glyph.
 
-> **Status: working, early.** Verified on a real device 2026-12-24: the plugin loads,
-> and team contacts render as circular pucks with a team-color ring. Image avatars and
-> the `onIconChanged` re-apply guard are still being validated. See [Status](#status).
+> **Status: working, early.** Verified end-to-end on a real device 2026-12-24: the plugin
+> loads, and team contacts render as circular image pucks with a team-color ring. The
+> `onIconChanged` re-apply guard is not yet exercised against a moving contact.
+> See [Status](#status).
 
 ## Why this needs a plugin
 
@@ -83,7 +84,8 @@ Verified on-device 2026-12-24 (ATAK CIV 5.9.0.4, Galaxy Tab A9+):
 - ✅ **Team-color ring** drawn around the puck
 - ✅ **Initials fallback** when no image file is present
 - ✅ Plugin pane with a *Reload avatars* control
-- ⏳ Image avatars from `/sdcard/atak/avatars/` — being validated
+- ✅ **Image avatars** from `/sdcard/atak/avatars/` — distinct images render per contact,
+  circular-cropped, with the ring composited around them
 - ⏳ `onIconChanged` re-apply guard under sustained CoT updates — untested
 - ⏳ Center-crop of non-square sources — untested
 - ⏳ `TeamColors` table checked against all 15 live team names — untested
