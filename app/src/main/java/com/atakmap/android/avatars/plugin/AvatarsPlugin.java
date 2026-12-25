@@ -20,8 +20,28 @@ import java.util.Set;
 
 import com.atak.plugins.impl.PluginContextProvider;
 import com.atak.plugins.impl.PluginLayoutInflater;
+import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.os.Environment;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.Arrays;
+import java.util.Collections;
+
+import com.atakmap.android.avatars.AvatarCropView;
 import com.atakmap.android.avatars.AvatarRenderer;
+import com.atakmap.android.avatars.AvatarShare;
 import com.atakmap.android.avatars.AvatarStore;
+import com.atakmap.android.ipc.AtakBroadcast;
+import com.atakmap.android.ipc.AtakBroadcast.DocumentedIntentFilter;
 import com.atakmap.android.maps.MapView;
 import com.atakmap.coremap.log.Log;
 
@@ -45,6 +65,7 @@ public class AvatarsPlugin implements IPlugin {
     Pane templatePane;
 
     private AvatarRenderer renderer;
+    private BroadcastReceiver receiver;
 
     public AvatarsPlugin(IServiceController serviceController) {
         this.serviceController = serviceController;
@@ -95,10 +116,38 @@ public class AvatarsPlugin implements IPlugin {
         }
         renderer = new AvatarRenderer(mapView);
         renderer.start();
+
+        // ATAK fires this on US when someone else's avatar package lands and is extracted.
+        receiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                String uid = AvatarShare.onReceived(intent);
+                if (uid == null) {
+                    return;
+                }
+                if (renderer != null) {
+                    renderer.refreshAll();
+                }
+                populateList();
+                toast(pluginContext.getString(R.string.avatars_received, uid));
+            }
+        };
+        AtakBroadcast.getInstance().registerReceiver(receiver,
+                new DocumentedIntentFilter(AvatarShare.ACTION_RECEIVED,
+                        "An avatar arrived from another Avatars user"));
     }
 
     @Override
     public void onStop() {
+        if (receiver != null) {
+            try {
+                AtakBroadcast.getInstance().unregisterReceiver(receiver);
+            } catch (Throwable t) {
+                Log.w(TAG, "receiver already gone", t);
+            }
+            receiver = null;
+        }
+
         // the plugin is stopping, remove the button from the toolbar
         if (renderer != null) {
             renderer.stop();
@@ -163,7 +212,198 @@ public class AvatarsPlugin implements IPlugin {
                 }
             });
         }
+        Button setMine = root.findViewById(R.id.avatars_set_mine);
+        if (setMine != null) {
+            setMine.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    pickImage();
+                }
+            });
+        }
+        Button broadcast = root.findViewById(R.id.avatars_broadcast);
+        if (broadcast != null) {
+            broadcast.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    doBroadcast();
+                }
+            });
+        }
         populateList();
+    }
+
+    /** Dialogs need the ATAK activity context, not the plugin context, or they come out unthemed. */
+    private Context uiContext() {
+        MapView mv = MapView.getMapView();
+        return mv != null ? mv.getContext() : pluginContext;
+    }
+
+    /**
+     * Offer the images we can see on local storage.
+     *
+     * Deliberately not an ACTION_GET_CONTENT activity: a plugin has no Activity of its own to
+     * receive onActivityResult, so the usual gallery intent round-trip has nowhere to land.
+     * Listing the standard folders ourselves keeps the whole flow inside the plugin.
+     */
+    private void pickImage() {
+        final List<File> found = new ArrayList<>();
+        File ext = Environment.getExternalStorageDirectory();
+        List<File> dirs = Arrays.asList(
+                new File(ext, "DCIM/Camera"),
+                new File(ext, "DCIM"),
+                new File(ext, "Pictures"),
+                new File(ext, "Download"),
+                AvatarStore.dir());
+        for (File d : dirs) {
+            File[] kids = d != null ? d.listFiles() : null;
+            if (kids == null) {
+                continue;
+            }
+            for (File k : kids) {
+                if (AvatarStore.isImage(k) && !found.contains(k)) {
+                    found.add(k);
+                }
+            }
+        }
+        if (found.isEmpty()) {
+            toast(pluginContext.getString(R.string.avatars_no_images));
+            return;
+        }
+
+        // Newest first: the picture you just took is the one you probably want.
+        Collections.sort(found, new java.util.Comparator<File>() {
+            @Override
+            public int compare(File a, File b) {
+                return Long.compare(b.lastModified(), a.lastModified());
+            }
+        });
+        while (found.size() > 200) {
+            found.remove(found.size() - 1);
+        }
+
+        final String[] names = new String[found.size()];
+        for (int i = 0; i < found.size(); i++) {
+            names[i] = found.get(i).getName();
+        }
+        new AlertDialog.Builder(uiContext())
+                .setTitle(R.string.avatars_pick_title)
+                .setItems(names, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        showCrop(found.get(which));
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    /** Frame the chosen image in a circular crop, then save it as our own avatar. */
+    private void showCrop(File src) {
+        Bitmap bmp = decodeBounded(src, 1024);
+        if (bmp == null) {
+            toast("Could not read " + src.getName());
+            return;
+        }
+        final AvatarCropView crop = new AvatarCropView(uiContext());
+        crop.setSource(bmp);
+
+        FrameLayout holder = new FrameLayout(uiContext());
+        holder.addView(crop, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, 700));
+
+        new AlertDialog.Builder(uiContext())
+                .setTitle(R.string.avatars_crop_title)
+                .setView(holder)
+                .setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        saveSelfAvatar(crop.export());
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    /**
+     * Decode no larger than we need. Phone photos are tens of megapixels; loading one at full
+     * size to produce a 96px puck is how a plugin gets blamed for ATAK running out of memory.
+     */
+    private static Bitmap decodeBounded(File f, int maxEdge) {
+        try {
+            BitmapFactory.Options probe = new BitmapFactory.Options();
+            probe.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(f.getAbsolutePath(), probe);
+            int longest = Math.max(probe.outWidth, probe.outHeight);
+            int sample = 1;
+            while (longest / sample > maxEdge) {
+                sample *= 2;
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            return BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
+        } catch (Throwable t) {
+            Log.e(TAG, "decode failed for " + f, t);
+            return null;
+        }
+    }
+
+    private void saveSelfAvatar(Bitmap bmp) {
+        File dst = AvatarShare.selfAvatarFile();
+        if (bmp == null || dst == null) {
+            toast("Could not save avatar.");
+            return;
+        }
+        FileOutputStream out = null;
+        try {
+            File parent = dst.getParentFile();
+            if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                Log.w(TAG, "could not create " + parent);
+            }
+            out = new FileOutputStream(dst);
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+            out.flush();
+        } catch (Throwable t) {
+            Log.e(TAG, "failed writing avatar", t);
+            toast("Could not save avatar.");
+            return;
+        } finally {
+            if (out != null) {
+                try {
+                    out.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        toast(pluginContext.getString(R.string.avatars_saved));
+        if (renderer != null) {
+            renderer.refreshAll();
+        }
+        populateList();
+    }
+
+    /** Send our avatar to every team contact we are currently rendering. */
+    private void doBroadcast() {
+        List<String> uids = new ArrayList<>();
+        if (renderer != null) {
+            for (AvatarRenderer.Entry e : renderer.snapshot()) {
+                if (e.uid != null && !uids.contains(e.uid)) {
+                    uids.add(e.uid);
+                }
+            }
+        }
+        boolean ok = AvatarShare.broadcast(uiContext(), uids);
+        toast(ok
+                ? pluginContext.getString(R.string.avatars_sent, uids.size())
+                : pluginContext.getString(R.string.avatars_send_failed));
+    }
+
+    private void toast(final String msg) {
+        try {
+            Toast.makeText(uiContext(), msg, Toast.LENGTH_SHORT).show();
+        } catch (Throwable t) {
+            Log.w(TAG, "toast failed: " + msg, t);
+        }
     }
 
     /**

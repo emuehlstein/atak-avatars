@@ -53,10 +53,17 @@ public final class AvatarRenderer implements MapEventDispatcher.MapEventDispatch
      * size"), so this constant is the fallback; {@link #adoptBaseSize} overrides it with the real
      * stock number whenever one is actually readable.
      */
-    private static final int FULL_SIZE = 48;
+    private static final int FULL_SIZE = 64;
+
+    /**
+     * Multiplier applied to an adopted stock size. Matching the stock glyph exactly made avatars
+     * disappear into the crowd; a face carries more information than a glyph and is worth slightly
+     * more screen. Deliberately small - this is prominence, not dominance.
+     */
+    private static final float STOCK_SCALE = 1.25f;
 
     /** Floor, as a fraction of {@link #FULL_SIZE} - below this a face stops being recognisable. */
-    private static final float MIN_FACTOR = 0.40f;
+    private static final float MIN_FACTOR = 0.55f;
 
     /** Map resolution (m/px) at or below which pucks stay full size - roughly street level. */
     private static final double RES_FULL = 4.0;
@@ -419,7 +426,7 @@ public final class AvatarRenderer implements MapEventDispatcher.MapEventDispatch
         }
         int w = Math.max(stock.getWidth(), stock.getHeight());
         if (w >= 16 && w <= 256) {
-            baseSize = w;
+            baseSize = Math.round(w * STOCK_SCALE);
             baseSizeLocked = true;
             displaySize = sizeForMap();
             Log.d(TAG, "matched stock marker size: " + w + "px");

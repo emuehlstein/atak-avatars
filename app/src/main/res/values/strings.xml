@@ -14,4 +14,13 @@
     <string name="avatars_initials">initials — no image file</string>
     <string name="avatars_inactive">not applied</string>
     <string name="avatars_orphan_hint">These files match no contact uid or callsign. Rename them to the contact’s callsign (case-sensitive) or its uid.</string>
+    <string name="avatars_set_mine">Set my avatar…</string>
+    <string name="avatars_broadcast">Broadcast to team</string>
+    <string name="avatars_crop_title">Frame your avatar</string>
+    <string name="avatars_pick_title">Choose an image</string>
+    <string name="avatars_no_images">No images found in DCIM, Pictures, Download or the avatars folder.</string>
+    <string name="avatars_saved">Avatar saved.</string>
+    <string name="avatars_sent">Avatar sent to %1$d contact(s).</string>
+    <string name="avatars_send_failed">Could not send — set your avatar first.</string>
+    <string name="avatars_received">Avatar received from %1$s.</string>
 </resources>
