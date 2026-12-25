@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App -->
+    <string name="app_name">Avatars</string>
+    <!-- description -->
+    <string name="app_desc">Renders team members as circular avatar pucks with a team-color ring.</string>
+
+    <string name="avatars_status">Drop &lt;uid&gt;.png or &lt;callsign&gt;.png into:\n%1$s\n\nContacts without an image get an initials puck.</string>
+    <string name="avatars_refresh">Reload avatars</string>
+</resources>

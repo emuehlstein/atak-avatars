@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_desc">Renders team members as circular avatar pucks with a team-color ring.\n\nDISTRIBUTION STATEMENT A. Approved for public release: distribution unlimited.</string>
+    <string name="app_distro_statement">DISTRIBUTION STATEMENT A. Approved for public release: distribution unlimited.</string>
+</resources>
