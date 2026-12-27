@@ -8,12 +8,25 @@
 
 buildscript {
 
-    ext.PLUGIN_VERSION = "0.1.5"
+    ext.PLUGIN_VERSION = "0.2.0"
     // Which ATAK this plugin declares compatibility with. The registry does an exact
     // match on the major.minor.patch triple and refuses to load on a mismatch, so this
     // has to track the ATAK actually installed on the target device.
     // Override: ./gradlew -PatakVersion=5.8.0 ...   (or use ./build.sh)
     ext.ATAK_VERSION = project.hasProperty('atakVersion') ? project.property('atakVersion') : '5.9.0'
+
+    // versionCode must be derivable WITHOUT git: tak.gov builds from a source zip
+    // with no .git, where the SDK's git-based getVersionCode() falls back to 1 and
+    // no MDM can ever push the release as an update. Fold in the ATAK target so the
+    // per-target builds of one release carry distinct codes:
+    //   (MAJOR*10000 + MINOR*100 + PATCH) * 10000 + ATAK major*1000 + minor*10 + patch
+    //   e.g. 0.2.0 on 5.9.0 -> 2005090
+    ext.PLUGIN_VERSION_CODE = {
+        def v = PLUGIN_VERSION.tokenize('.').collect { it as int }
+        def a = ATAK_VERSION.tokenize('.').collect { it as int }
+        ((v[0] * 10000 + v[1] * 100 + (v.size() > 2 ? v[2] : 0)) * 10000
+                + a[0] * 1000 + (a.size() > 1 ? a[1] : 0) * 10 + (a.size() > 2 ? a[2] : 0))
+    }()
 
     def takdevVersion = '3.+'
 
@@ -213,7 +226,7 @@ android {
             // It is strongly encouraged that plugin developers do not modify the archiveBaseName, version code logic and version 
             // name logic to provide for consistency within the community.   
             setProperty("archivesBaseName", "ATAK-Plugin-" + rootProject.name + "-" + PLUGIN_VERSION + "-" + getVersionName() + "-" + ATAK_VERSION)
-            defaultConfig.versionCode = getVersionCode()
+            defaultConfig.versionCode = PLUGIN_VERSION_CODE
             defaultConfig.versionName = PLUGIN_VERSION + " (" + getVersionName() + ") - [" + ATAK_VERSION + "]"
         }
 

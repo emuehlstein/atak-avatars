@@ -96,10 +96,19 @@ task runTypst(dependsOn: setupTypst) {
         // Write the modified content back to the file
         typFile.text = fileContent
 
-        // Check if 'typst' is available
-        def typstExecutable = 'typst'
-        if (!new File(typstExecutable).exists()) {
-            typstExecutable = "${extractDir}/typst"  // Use the local executable if 'typst' is not found
+        // Resolve the typst binary ONCE and use that result everywhere below.
+        // The setupTypst download is linux-x86_64 and cannot execute on a macOS
+        // build host, so prefer a typst already installed on this machine (PATH,
+        // then common install dirs); fall back to the extracted binary, which is
+        // the right one on tak.gov's linux builders.
+        def pathDirs = (System.getenv('PATH') ?: '').split(File.pathSeparator) as List
+        def candidates = pathDirs.collect { new File(it, 'typst') } +
+                [new File(System.getProperty('user.home'), 'bin/typst'),
+                 new File('/opt/homebrew/bin/typst'),
+                 new File('/usr/local/bin/typst')]
+        def typstExecutable = candidates.find { it.canExecute() }?.absolutePath
+        if (typstExecutable == null) {
+            typstExecutable = "${extractDir}/typst"
         }
 
         // Run the typst compile command
