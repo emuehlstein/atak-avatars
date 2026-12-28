@@ -13,7 +13,12 @@ buildscript {
     // match on the major.minor.patch triple and refuses to load on a mismatch, so this
     // has to track the ATAK actually installed on the target device.
     // Override: ./gradlew -PatakVersion=5.8.0 ...   (or use ./build.sh)
-    ext.ATAK_VERSION = project.hasProperty('atakVersion') ? project.property('atakVersion') : '5.9.0'
+    ext.ATAK_VERSION = '5.9.0'
+    // Keep the default above as a plain quoted literal: the submission pipeline
+    // (atak-plugin-pipeline gradle_prop) reads it with sed for zip naming and the
+    // version-code gate, and cannot parse an expression.
+    if (project.hasProperty('atakVersion'))
+        ext.ATAK_VERSION = project.property('atakVersion')
 
     // versionCode must be derivable WITHOUT git: tak.gov builds from a source zip
     // with no .git, where the SDK's git-based getVersionCode() falls back to 1 and
