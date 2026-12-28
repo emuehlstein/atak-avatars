@@ -717,6 +717,26 @@ public class AvatarsPlugin implements IPlugin {
             orphanList.removeAllViews();
         }
 
+        // Our own avatar, so "did Set my avatar actually take?" is answered on sight.
+        File self = AvatarShare.selfAvatarFile();
+        boolean selfSet = self != null && self.exists() && self.length() > 0;
+        LinearLayout selfList = paneRoot.findViewById(R.id.avatars_self);
+        if (selfList != null) {
+            selfList.removeAllViews();
+            MapView mv = MapView.getMapView();
+            String me = mv != null ? mv.getDeviceCallsign() : null;
+            if (me == null || me.isEmpty()) {
+                me = pluginContext.getString(R.string.avatars_mine);
+            }
+            if (selfSet) {
+                selfList.addView(buildRow(selfList,
+                        "file://" + self.getAbsolutePath(), me, self.getName()));
+            } else {
+                selfList.addView(buildRow(selfList, null, me,
+                        pluginContext.getString(R.string.avatars_mine_not_set)));
+            }
+        }
+
         List<AvatarRenderer.Entry> entries = renderer != null
                 ? renderer.snapshot()
                 : new ArrayList<AvatarRenderer.Entry>();
@@ -735,6 +755,10 @@ public class AvatarsPlugin implements IPlugin {
         }
 
         Set<String> used = new HashSet<>();
+        if (selfSet) {
+            // Claimed by the row above; keep it out of the orphans list.
+            used.add(self.getAbsolutePath());
+        }
         for (AvatarRenderer.Entry e : entries) {
             if (e.source != null) {
                 used.add(e.source.getAbsolutePath());

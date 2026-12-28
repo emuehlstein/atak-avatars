@@ -84,6 +84,9 @@ public final class AvatarShare {
             mf.getConfiguration().setImportInstructions(true, false, ACTION_RECEIVED);
 
             MissionPackageContent content = new MissionPackageContent();
+            // The manifest UID is the zip entry name; without it isValid() fails and
+            // MissionPackageApi silently drops the content ("Cannot send with invalid contents").
+            content.setManifestUid(avatar.getName());
             content.setParameter(new NameValuePair(
                     MissionPackageContent.PARAMETER_LOCALPATH, avatar.getAbsolutePath()));
             content.setParameter(new NameValuePair(

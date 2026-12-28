@@ -25,6 +25,21 @@
             android:paddingTop="8dp"
             android:textSize="12sp" />
 
+        <TextView
+            android:id="@+id/avatars_mine_header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:textStyle="bold"
+            android:textSize="13sp"
+            android:text="@string/avatars_mine" />
+
+        <LinearLayout
+            android:id="@+id/avatars_self"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
         <Button
             android:id="@+id/avatars_refresh"
             android:layout_width="wrap_content"
