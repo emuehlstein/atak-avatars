@@ -21,7 +21,12 @@ buildscript {
     // per-target builds of one release carry distinct codes:
     //   (MAJOR*10000 + MINOR*100 + PATCH) * 10000 + ATAK major*1000 + minor*10 + patch
     //   e.g. 0.2.0 on 5.9.0 -> 2005090
-    ext.PLUGIN_VERSION_CODE = {
+    // Override: ./gradlew -PversionCodeOverride=<int> — for internal MDM lanes whose
+    // devices already carry builds under the old git-timestamp codes (~1.79e9); the
+    // scheme above counts up from 2005090, which Android treats as a downgrade there.
+    ext.PLUGIN_VERSION_CODE = project.hasProperty('versionCodeOverride')
+            ? (project.property('versionCodeOverride') as int)
+            : {
         def v = PLUGIN_VERSION.tokenize('.').collect { it as int }
         def a = ATAK_VERSION.tokenize('.').collect { it as int }
         ((v[0] * 10000 + v[1] * 100 + (v.size() > 2 ? v[2] : 0)) * 10000
