@@ -8,6 +8,17 @@ the Google / Apple Maps look — instead of the stock blue-force glyph.
 > `onIconChanged` re-apply guard is not yet exercised against a moving contact.
 > See [Status](#status).
 
+## Screenshots
+
+A team contact rendered as a photo puck with its team-color ring (ATAK CIV 5.9):
+
+![Avatar puck on the map](docs/images/map-puck.png)
+
+The plugin pane: set or capture your own avatar, broadcast it to the team, adjust
+puck size, and see which contacts resolved an image:
+
+![Avatars pane and map](docs/images/pane-and-map.png)
+
 ## Why this needs a plugin
 
 ATAK has no native support for per-contact imagery:
