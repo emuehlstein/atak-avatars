@@ -18,7 +18,8 @@ TASK="${*:-assembleCivDebug}"
 case "$VER" in
   5.9.0) SDK=/Volumes/mapdrive/atak/SDKs/ATAK-CIV-5.9.0.4-SDK ;;
   5.8.0) SDK="$HOME/src/atak-civ-sdk/ATAK-CIV-5.8.0.10-SDK" ;;
-  *) echo "unknown ATAK version: $VER (expected 5.8.0 or 5.9.0)" >&2; exit 2 ;;
+  5.7.0) SDK=/Volumes/mapdrive/atak/SDKs/ATAK-CIV-5.7.0.18-SDK ;;
+  *) echo "unknown ATAK version: $VER (expected 5.7.0, 5.8.0 or 5.9.0)" >&2; exit 2 ;;
 esac
 
 if [ ! -d "$SDK" ]; then
