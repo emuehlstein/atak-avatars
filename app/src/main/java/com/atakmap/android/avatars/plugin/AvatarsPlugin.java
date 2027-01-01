@@ -42,6 +42,7 @@ import java.util.Collections;
 
 import com.atakmap.android.avatars.AvatarCropView;
 import com.atakmap.android.avatars.AvatarRenderer;
+import com.atakmap.android.avatars.AvatarsOverlay;
 import com.atakmap.android.avatars.AvatarShare;
 import com.atakmap.android.avatars.AvatarStore;
 import com.atakmap.android.ipc.AtakBroadcast;
@@ -78,6 +79,7 @@ public class AvatarsPlugin implements IPlugin {
     Pane templatePane;
 
     private AvatarRenderer renderer;
+    private AvatarsOverlay overlay;
     private BroadcastReceiver receiver;
 
     public AvatarsPlugin(IServiceController serviceController) {
@@ -128,8 +130,27 @@ public class AvatarsPlugin implements IPlugin {
             return;
         }
         renderer = new AvatarRenderer(mapView);
-        renderer.start();
+        // Honor the Overlay Manager toggle across restarts: only re-skin if it was left on.
+        if (AvatarsOverlay.isEnabled(mapView)) {
+            renderer.start();
+        }
         restoreScale();
+
+        // Overlay Manager row with a visibility checkbox - global avatars on/off.
+        overlay = new AvatarsOverlay(mapView, pluginContext,
+                new AvatarsOverlay.Listener() {
+                    @Override
+                    public void onAvatarsEnabledChanged(boolean enabled) {
+                        // start()/stop() are idempotent; stop() restores every stock icon.
+                        if (renderer == null)
+                            return;
+                        if (enabled)
+                            renderer.start();
+                        else
+                            renderer.stop();
+                    }
+                });
+        mapView.getMapOverlayManager().addOverlay(overlay);
 
         // ATAK fires this on US when someone else's avatar package lands and is extracted.
         receiver = new BroadcastReceiver() {
@@ -160,6 +181,13 @@ public class AvatarsPlugin implements IPlugin {
                 Log.w(TAG, "receiver already gone", t);
             }
             receiver = null;
+        }
+
+        if (overlay != null) {
+            final MapView mv = MapView.getMapView();
+            if (mv != null)
+                mv.getMapOverlayManager().removeOverlay(overlay);
+            overlay = null;
         }
 
         // the plugin is stopping, remove the button from the toolbar
